@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { cleanToken } from "../lib/networks/awin";
 import { parseCsv, parseCsvObjects } from "../lib/csv";
 import { normaliseCurrency, normaliseStatus, parseAmount, parseDate } from "../lib/networks/types";
 import { PAGE_SIZE, mapStatus, toCompactDate } from "../lib/networks/tradedoubler";
@@ -117,4 +118,10 @@ test("TradeDoubler-status is één letter: A, P of D", () => {
 test("TradeDoubler accepteert hoogstens 100 regels per pagina", () => {
   // Groter geeft {"code":2031,"message":"Limit should be between 1 to 100"}.
   assert.ok(PAGE_SIZE >= 1 && PAGE_SIZE <= 100);
+});
+
+test("Awin-token: Bearer, aanhalingstekens en witruimte weg", () => {
+  assert.equal(cleanToken(' "Bearer abcd-12\n34" '), "abcd-1234");
+  assert.equal(cleanToken("bearer xyz"), "xyz");
+  assert.equal(cleanToken(undefined), "");
 });
