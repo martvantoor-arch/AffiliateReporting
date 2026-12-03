@@ -47,12 +47,48 @@ function base(settings: Record<string, string>): string {
 }
 
 function authHeaders(credentials: Record<string, string>): HeadersInit {
-  const token = credentials.apiToken?.trim();
+  const token = cleanToken(credentials.apiToken);
   if (!token) throw new AdapterError("Awin API-token ontbreekt.");
   return { authorization: `Bearer ${token}` };
 }
 
-async function fetchTransactions(ctx: AdapterContext): Promise<FetchResult> {
+/**
+ * Haalt plakresten weg: een voorgevoegd "Bearer", aanhalingstekens en
+ * spaties of regeleindes midden in het token. Die leveren anders een 401 op.
+ */
+export function cleanToken(raw: string | undefined): string {
+  const quotes = /^["'\u201c\u201d]+|["'\u201c\u201d]+$/g;
+  return (raw ?? "")
+    .trim()
+    .replace(quotes, "")
+    .trim()
+    .replace(/^bearer\s+/i, "")
+    .replace(quotes, "")
+    .replace(/\s+/g, "");
+}
+
+/** Maakt van een kale 401 een melding waar je iets mee kunt. */
+async function withAuthHint<T>(work: Promise<T>): Promise<T> {
+  try {
+    return await work;
+  } catch (error) {
+    if (error instanceof AdapterError && error.status === 401) {
+      throw new AdapterError(
+        `${error.message} Awin accepteert het opgeslagen API-token niet (meer). ` +
+          "Dat gebeurt als er in Awin een nieuw token is aangemaakt, want dan vervalt het oude. " +
+          "Maak via Gereedschap → API-credentials een token aan en plak het via Bewerken opnieuw in.",
+        401,
+      );
+    }
+    throw error;
+  }
+}
+
+function fetchTransactions(ctx: AdapterContext): Promise<FetchResult> {
+  return withAuthHint(fetchTransactionsInner(ctx));
+}
+
+async function fetchTransactionsInner(ctx: AdapterContext): Promise<FetchResult> {
   const publisherIds = parseIds(ctx.settings.publisherId);
   if (publisherIds.length === 0) {
     throw new AdapterError("Awin publisher-id ontbreekt.");
@@ -190,7 +226,11 @@ async function fetchDailyStats(
   return stats;
 }
 
-async function testConnection(
+function testConnection(ctx: Omit<AdapterContext, "range">): Promise<TestResult> {
+  return withAuthHint(testConnectionInner(ctx));
+}
+
+async function testConnectionInner(
   ctx: Omit<AdapterContext, "range">,
 ): Promise<TestResult> {
   const headers = authHeaders(ctx.credentials);
